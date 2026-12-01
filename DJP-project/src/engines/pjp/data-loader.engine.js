@@ -294,7 +294,10 @@ export async function loadSalesHistory(periods) {
 export async function loadDealerPerformanceHistory(periods) {
   if (!periods || periods.length === 0) return new Map();
 
-  const placeholders = periods.map(() => '?').join(',');
+  // Always include '6M_AVG' so an explicit "Last 6 Months Avg" column uploaded from
+  // Dealer Performance is loaded alongside monthly columns.
+  const queryPeriods = [...new Set([...periods, '6M_AVG'])];
+  const placeholders = queryPeriods.map(() => '?').join(',');
 
   const rows = await dbAll(
     `SELECT 
@@ -305,7 +308,7 @@ export async function loadDealerPerformanceHistory(periods) {
      WHERE period_year_month IN (${placeholders})
        AND sap_code IS NOT NULL
      GROUP BY sap_code, period_year_month`,
-    periods
+    queryPeriods
   );
 
   const dpByDealer = new Map();
@@ -362,10 +365,11 @@ export function computeDpMetrics(
     }
 
     let avg = 0;
-    if (count > 0) {
-      avg = total / sixMonthPeriods.length;
-    } else if (periodMap.has('6M_AVG')) {
+    if (periodMap.has('6M_AVG')) {
+      // Explicit "Last 6 Months Avg" column from Dealer Performance takes precedence
       avg = periodMap.get('6M_AVG');
+    } else if (count > 0) {
+      avg = total / count;
     }
     avgMap.set(code, avg);
 

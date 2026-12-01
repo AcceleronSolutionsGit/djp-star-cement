@@ -106,10 +106,16 @@ export async function importDealerPerformance(filePath, batchCode = null) {
     let targetColIdx = -1;
     let targetYM = null;
     let prorataColIdx = -1;
+    let avgColIdx = -1;
 
     for (let c = 0; c < normalized.length; c++) {
       const h = normalized[c];
       if (c === codeIdx || c === nameIdx || c === sfaIdx) continue;
+
+      if (avgColIdx === -1 && (h.includes('last 6 month') || h.includes('6 month avg') || h.includes('6m avg'))) {
+        avgColIdx = c;
+        continue;
+      }
 
       const isProrata = /prorata/i.test(h);
       const isTarget = /\b(tgt|target)\b/i.test(h) && !isProrata;
@@ -142,6 +148,7 @@ export async function importDealerPerformance(filePath, batchCode = null) {
       targetColIdx,
       targetYM,
       prorataColIdx,
+      avgColIdx,
       monthMap,
       headers: normalized
     };
@@ -168,6 +175,7 @@ export async function importDealerPerformance(filePath, batchCode = null) {
         if (/performance|dlrwise|sales|dealer|all/i.test(sName)) score += 50;
         if (cand1.codeIdx !== -1 && cand1.nameIdx !== -1) score += 30;
         if (cand1.targetColIdx !== -1) score += 20;
+        if (cand1.avgColIdx !== -1) score += 100;
 
         if (cand1.monthMap.length > 0) {
           if (!bestCandidate || score > bestCandidate.score) {
@@ -203,6 +211,7 @@ export async function importDealerPerformance(filePath, batchCode = null) {
           if (/performance|dlrwise|sales|dealer|all/i.test(sName)) score += 50;
           if (cand2.codeIdx !== -1 && cand2.nameIdx !== -1) score += 30;
           if (cand2.targetColIdx !== -1) score += 20;
+          if (cand2.avgColIdx !== -1) score += 100;
 
           // Only prefer multi-row header if it found strictly more months or cand1 had none
           if (!bestCandidate || score > bestCandidate.score) {
@@ -475,7 +484,9 @@ export async function importDealerPerformance(filePath, batchCode = null) {
 
   const monthsFound = [...new Set(monthMap.map(m => m.periodYM))].sort();
 
-  if (monthsFound.length < 6) {
+  if (avgColIdx !== -1) {
+    console.log(`[DEALER_PERFORMANCE] Using explicit 6-Month Average column ("${rawHeaderRow[avgColIdx]}") from "${selectedSheetName}".`);
+  } else if (monthsFound.length < 6) {
     const warnMsg = `[DEALER_PERFORMANCE] Warning: Only ${monthsFound.length} of 6 required months found (${monthsFound.join(', ')}). Full 6-month average will be calculated only on available months. Never borrowing from RSAR.`;
     console.warn(warnMsg);
     warnings.push({
@@ -495,6 +506,7 @@ export async function importDealerPerformance(filePath, batchCode = null) {
     validRows: rowsRead,
     invalidRows: 0,
     monthsFound,
+    hasExplicitSixMonthAvg: avgColIdx !== -1,
     warnings,
     errors
   };
