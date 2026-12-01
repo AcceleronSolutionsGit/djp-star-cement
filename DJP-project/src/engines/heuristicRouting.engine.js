@@ -304,24 +304,12 @@ export function clusterAndScheduleHeuristicRoutes(visitItems, workingDays, daily
       let bestDay = null;
       let minCost = Infinity;
 
-      // Candidate days: must have space (< capacity) and no same dealer
+      // Candidate days: must have space (< effectiveDailyCapacity) and no same dealer
       const candidateDays = workingDays.filter(d => {
         const currentCount = dayAllocations.get(d).length;
         const hasSameDealer = dayDealers.get(d).has(dealerKey);
         return currentCount < effectiveDailyCapacity && !hasSameDealer;
       });
-
-      if (candidateDays.length === 0) {
-        // Fallback pass: allow up to hard cap of 8
-        const fallbackDays = workingDays.filter(d => {
-          const currentCount = dayAllocations.get(d).length;
-          const hasSameDealer = dayDealers.get(d).has(dealerKey);
-          return currentCount < 8 && !hasSameDealer;
-        });
-        if (fallbackDays.length > 0) {
-          candidateDays.push(...fallbackDays);
-        }
-      }
 
       if (candidateDays.length === 0) {
         unallocated.push(item);
@@ -376,32 +364,6 @@ export function clusterAndScheduleHeuristicRoutes(visitItems, workingDays, daily
       } else {
         unallocated.push(item);
       }
-    }
-  }
-
-  // Secondary pass: ensure all dealers are scheduled and none left unallocated
-  if (unallocated.length > 0) {
-    const overflowItems = [...unallocated];
-    unallocated.length = 0;
-    for (const item of overflowItems) {
-      const dKey = (item.dealer_code || item.dealerCode || item.sap_code || item.sfa_code || item.dealer_name || 'ITEM').toUpperCase();
-      let bestDay = null;
-      let minVisits = Infinity;
-      for (const d of workingDays) {
-        const hasSame = dayDealers.get(d).has(dKey);
-        const count = dayAllocations.get(d).length;
-        if (!hasSame && count < minVisits) {
-          minVisits = count;
-          bestDay = d;
-        }
-      }
-      if (!bestDay) {
-        bestDay = workingDays.reduce((minD, d) => 
-          dayAllocations.get(d).length < dayAllocations.get(minD).length ? d : minD, workingDays[0]
-        );
-      }
-      dayAllocations.get(bestDay).push(item);
-      dayDealers.get(bestDay).add(dKey);
     }
   }
 
