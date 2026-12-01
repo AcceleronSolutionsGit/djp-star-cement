@@ -295,12 +295,21 @@ export function clusterAndScheduleHeuristicRoutes(visitItems, workingDays, daily
   };
 
   // Schedule each dealer's visits
+  let remainingSlots = workingDays.length * effectiveDailyCapacity;
   for (const dealerKey of sortedDealerKeys) {
     const instances = dealerGroups.get(dealerKey);
+    if (remainingSlots <= 0) {
+      unallocated.push(...instances);
+      continue;
+    }
     const assignedDaysForThisDealer = [];
 
     for (let instIdx = 0; instIdx < instances.length; instIdx++) {
       const item = instances[instIdx];
+      if (remainingSlots <= 0) {
+        unallocated.push(item);
+        continue;
+      }
       let bestDay = null;
       let minCost = Infinity;
 
@@ -353,6 +362,7 @@ export function clusterAndScheduleHeuristicRoutes(visitItems, workingDays, daily
         dayAllocations.get(bestDay).push(item);
         dayDealers.get(bestDay).add(dealerKey);
         assignedDaysForThisDealer.push(bestDay);
+        remainingSlots--;
 
         // Update day centroid
         if (item.latitude && item.longitude) {
