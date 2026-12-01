@@ -984,6 +984,41 @@ async function buildVisitsWorkbook({ headers, rows, scheduled, targets, targetPe
     ws.getColumn(c).alignment = { horizontal: 'center' };
   }
 
+  // ── Sheet 2 — Detailed scheduled visits across every officer, role, and date ──
+  const allScheduled = Array.isArray(scheduled?.all) ? scheduled.all : [];
+  if (allScheduled.length > 0) {
+    const sfaSheet = wb.addWorksheet('SFA Report', { views: [{ state: 'frozen', ySplit: 1 }] });
+    sfaSheet.columns = [
+      { header: 'Date of Visit', key: 'date', width: 14 },
+      { header: 'Cycle', key: 'cycle', width: 12 },
+      { header: 'Role', key: 'role', width: 10 },
+      { header: 'Employee Code', key: 'empCode', width: 16 },
+      { header: 'Employee Name', key: 'empName', width: 26 },
+      { header: 'Plan Status', key: 'status', width: 16 },
+      { header: 'Customer Code', key: 'code', width: 16 },
+      { header: 'Dealer Name', key: 'dealerName', width: 32 },
+      { header: 'Purpose Of Visit', key: 'purpose', width: 34 }
+    ];
+    const sfaHdr = sfaSheet.getRow(1);
+    sfaHdr.font = { bold: true };
+    sfaHdr.alignment = { vertical: 'middle', horizontal: 'center' };
+    for (const v of allScheduled) {
+      const r = sfaSheet.addRow({
+        date: toExcelDate(v.date) || v.date || '',
+        cycle: v.cycle || '',
+        role: v.role || 'SO',
+        empCode: v.empCode || '',
+        empName: v.empName || '',
+        status: v.status || '',
+        code: v.code || '',
+        dealerName: v.dealerName || '',
+        purpose: v.purpose || ''
+      });
+      r.getCell(1).numFmt = VISIT_DATE_FORMAT;
+      r.getCell(1).alignment = { horizontal: 'center' };
+    }
+  }
+
   return wb.xlsx.writeBuffer();
 }
 
@@ -1073,7 +1108,8 @@ export async function exportVisitsExcel(req, res) {
 
     const uniqueTargetsMap = new Map();
     for (const t of targets) {
-      const code = t.sap_code || t.sfa_code || (t.dealer_id ? `DLR_${t.dealer_id}` : `TGT_${t.id}`);
+      const cleanSfa = t.sfa_code && String(t.sfa_code).trim().toUpperCase() !== 'NEW' ? t.sfa_code : null;
+      const code = t.sap_code || cleanSfa || (t.dealer_id ? `DLR_${t.dealer_id}` : `TGT_${t.id}`);
       if (!code) continue;
       if (!uniqueTargetsMap.has(code)) {
         uniqueTargetsMap.set(code, { ...t });
@@ -1182,30 +1218,24 @@ export async function exportVisitsExcel(req, res) {
       'No. of visits by SO', 'No. of visits by ASM', 'Number of Visit by RSM', 'Number of Visit by ZH'
     ];
 
-    // Exactly 5 date columns in Visits Excel
-    const DATE_COLUMNS = 5;
-    const VISIT_HEADERS = [
-      ...FIXED_HEADERS,
-      ...Array.from({ length: DATE_COLUMNS }, (_, i) => `Date of Visit ${i + 1}`)
-    ];
-
-    const reportRows = [];
+    const preparedEntries = [];
+    let maxDateCols = MIN_VISIT_DATE_COLUMNS;
 
     for (const t of uniqueTargets) {
       const dealerStatus = t.dealer_status || '';
-      if (dealerStatus === 'Churn') continue;
+      const rawDates = visitDatesFor(scheduled, t);
+      if (dealerStatus === 'Churn' && rawDates.length === 0) continue;
 
       const soVisits = parseFloat(t.so_visits) || 0;
       const asmVisits = parseFloat(t.asm_visits) || 0;
       const rsmVisits = parseFloat(t.rsm_visits) || 0;
       const zhVisits = parseFloat(t.zh_visits) || 0;
 
-      if (soVisits === 0 && asmVisits === 0 && rsmVisits === 0 && zhVisits === 0) continue;
+      if (soVisits === 0 && asmVisits === 0 && rsmVisits === 0 && zhVisits === 0 && rawDates.length === 0) continue;
 
-      const customerCode = t.sap_code || t.sfa_code || (t.dealer_id ? `DLR_${t.dealer_id}` : '-');
-
+      const cleanSfa = t.sfa_code && String(t.sfa_code).trim().toUpperCase() !== 'NEW' ? t.sfa_code : null;
+      const customerCode = t.sap_code || cleanSfa || (t.dealer_id ? `DLR_${t.dealer_id}` : '-');
       const custType = custTypeLabel(t.cust_type, t.sap_code, t.sfa_code);
-
       const priority = t.priority || 0;
 
       const zhInfo = resolveZonalHeadSync({
@@ -1229,30 +1259,37 @@ export async function exportVisitsExcel(req, res) {
           ? 'PRAKRITI RANJAN SIKDAR'
           : (t.rsm_name || '');
 
-      // Adjust date columns: keep up to 5 date columns in Excel, balanced across C1 & C2
-      const rawDates = visitDatesFor(scheduled, t);
-      const adjustedDates = adjustDatesForExport(rawDates, DATE_COLUMNS);
+      if (rawDates.length > maxDateCols) maxDateCols = rawDates.length;
 
-      reportRows.push([
-        effectiveZone,
-        custType,
-        t.dm_area || t.area || '',
-        t.sbg_block || t.block || '',
-        effectiveZh,
-        effectiveRsm,
-        t.asm_name || '',
-        t.so_name || '',
-        t.dealer_name || '',
-        customerCode,
-        priority,
-        dealerStatus,
-        soVisits,
-        asmVisits,
-        rsmVisits,
-        zhVisits,
-        ...padDates(adjustedDates, DATE_COLUMNS)
-      ]);
+      preparedEntries.push({
+        fixed: [
+          effectiveZone,
+          custType,
+          t.dm_area || t.area || '',
+          t.sbg_block || t.block || '',
+          effectiveZh,
+          effectiveRsm,
+          t.asm_name || '',
+          t.so_name || '',
+          t.dealer_name || '',
+          customerCode,
+          priority,
+          dealerStatus,
+          soVisits,
+          asmVisits,
+          rsmVisits,
+          zhVisits
+        ],
+        rawDates
+      });
     }
+
+    const DATE_COLUMNS = maxDateCols;
+    const VISIT_HEADERS = [
+      ...FIXED_HEADERS,
+      ...Array.from({ length: DATE_COLUMNS }, (_, i) => `Date of Visit ${i + 1}`)
+    ];
+    const reportRows = preparedEntries.map(e => [...e.fixed, ...padDates(e.rawDates, DATE_COLUMNS)]);
 
     const exportBuf = await buildVisitsWorkbook({
       headers: VISIT_HEADERS,
@@ -1437,8 +1474,9 @@ export async function exportSfaLogsExcel(req, res) {
     const now = new Date();
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     const tMinus1 = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+    const periodMonth = req.query.periodMonth && req.query.periodMonth !== 'ALL' ? String(req.query.periodMonth).trim() : null;
 
-    const rows = await dbAll(`
+    let sql = `
       SELECT 
         v.visit_date, 
         v.customer_code AS sfa_code, 
@@ -1459,8 +1497,15 @@ export async function exportSfaLogsExcel(req, res) {
       FROM visit_execution_logs v
       LEFT JOIN master_dealers d ON d.sfa_code = v.customer_code
       WHERE v.visit_date <= ?
-      ORDER BY v.visit_date DESC LIMIT 50000
-    `, [tMinus1]);
+    `;
+    const params = [tMinus1];
+    if (periodMonth && /^\d{4}-\d{2}$/.test(periodMonth)) {
+      sql += ' AND v.visit_date LIKE ?';
+      params.push(`${periodMonth}%`);
+    }
+    sql += ' ORDER BY v.visit_date DESC, v.id DESC';
+
+    const rows = await dbAll(sql, params);
 
     const XLSX = await import('xlsx');
     const worksheet = XLSX.utils.json_to_sheet(rows.map(r => ({

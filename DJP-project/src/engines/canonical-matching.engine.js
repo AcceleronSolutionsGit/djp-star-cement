@@ -47,13 +47,14 @@ export async function matchAndUpsertCanonicalDealer({
   let dType = 'DEALER';
   if (dealerType === 'RSAR') {
     dType = 'RSAR';
-  } else if (dealerType === 'PROSPECTIVE') {
-    dType = 'PROSPECTIVE';
-  } else if (dealerType === 'NON_STAR' || dealerType === 'NON-STAR') {
-    dType = 'NON_STAR';
+  } else if (['PROSPECTIVE', 'PROSPECT', 'NON_STAR', 'NON-STAR', 'NON STAR'].includes(String(dealerType || '').toUpperCase())) {
+    dType = 'NON STAR';
   } else if (dealerType === 'STAR') {
     dType = 'DEALER';
   }
+  const isProspectInput = sourceType === 'PROSPECT_DEALERS' || dType === 'NON STAR';
+  const prospectTypeFilter = "dealer_type IN ('PROSPECTIVE', 'NON STAR', 'NON_STAR', 'NON-STAR') OR prospect_status = 'PROSPECT_MATCHED'";
+  const nonProspectFilter = "(dealer_type NOT IN ('PROSPECTIVE', 'NON STAR', 'NON_STAR', 'NON-STAR') OR dealer_type IS NULL)";
 
   let matchMethod = 'NONE';
   let matchConfidence = 0;
@@ -78,11 +79,7 @@ export async function matchAndUpsertCanonicalDealer({
   // 2. Try SFA Code Match
   if (!matchedDealer && matchStatus !== 'AMBIGUOUS' && sfaCode) {
     let sfaQuery = 'SELECT * FROM master_dealers WHERE sfa_code = ?';
-    if (sourceType === 'PROSPECT_DEALERS' || dType === 'PROSPECTIVE') {
-      sfaQuery += " AND (dealer_type = 'PROSPECTIVE' OR prospect_status = 'PROSPECT_MATCHED')";
-    } else {
-      sfaQuery += " AND (dealer_type != 'PROSPECTIVE' OR dealer_type IS NULL)";
-    }
+    sfaQuery += isProspectInput ? ` AND (${prospectTypeFilter})` : ` AND ${nonProspectFilter}`;
     const sfaMatches = await dbAll(sfaQuery, [sfaCode]);
     if (sfaMatches.length === 1) {
       matchedDealer = sfaMatches[0];
@@ -98,11 +95,7 @@ export async function matchAndUpsertCanonicalDealer({
   // 3. Try Linked Dealer Code Match (When SAP is unavailable)
   if (!matchedDealer && matchStatus !== 'AMBIGUOUS' && !sapCode && linkedDealerCode) {
     let linkQuery = 'SELECT * FROM master_dealers WHERE linked_dealer_code = ?';
-    if (sourceType === 'PROSPECT_DEALERS' || dType === 'PROSPECTIVE') {
-      linkQuery += " AND (dealer_type = 'PROSPECTIVE' OR prospect_status = 'PROSPECT_MATCHED')";
-    } else {
-      linkQuery += " AND (dealer_type != 'PROSPECTIVE' OR dealer_type IS NULL)";
-    }
+    linkQuery += isProspectInput ? ` AND (${prospectTypeFilter})` : ` AND ${nonProspectFilter}`;
     const linkMatches = await dbAll(linkQuery, [linkedDealerCode]);
     if (linkMatches.length === 1) {
       matchedDealer = linkMatches[0];
@@ -125,11 +118,7 @@ export async function matchAndUpsertCanonicalDealer({
       params.push(block);
     }
 
-    if (sourceType === 'PROSPECT_DEALERS' || dType === 'PROSPECTIVE') {
-      query += " AND (dealer_type = 'PROSPECTIVE' OR prospect_status = 'PROSPECT_MATCHED')";
-    } else {
-      query += " AND (dealer_type != 'PROSPECTIVE' OR dealer_type IS NULL)";
-    }
+    query += isProspectInput ? ` AND (${prospectTypeFilter})` : ` AND ${nonProspectFilter}`;
     
     const compositeMatches = await dbAll(query, params);
     
@@ -209,17 +198,18 @@ export async function matchAndUpsertCanonicalDealer({
   // MATCHED -> Update
   if (matchStatus === 'MATCHED') {
     if (sourceType !== 'SALES_HISTORY') {
-      const isProspect = dType === 'PROSPECTIVE' || dType === 'NON_STAR' || dType === 'NON STAR' || matchedDealer.dealer_type === 'PROSPECTIVE' || matchedDealer.dealer_type === 'NON STAR';
+      const normalizedType = dType === 'NON_STAR' ? 'NON STAR' : dType;
       await dbRun(
         `UPDATE master_dealers SET 
         sap_code = COALESCE(?, sap_code),
         sfa_code = COALESCE(?, sfa_code),
         linked_dealer_code = COALESCE(?, linked_dealer_code),
         dealer_type = CASE 
-          WHEN ? IN ('RSAR', 'NON STAR', 'NON_STAR') THEN ?
+          WHEN ? IN ('RSAR', 'NON STAR', 'NON_STAR', 'PROSPECTIVE') THEN ?
           WHEN dealer_type IS NULL OR dealer_type = 'STAR' THEN ?
           ELSE dealer_type
         END,
+        prospect_status = CASE WHEN ? IN ('NON STAR', 'PROSPECTIVE') THEN 'PROSPECT_MATCHED' ELSE prospect_status END,
         dealer_name = ?,
         normalized_dealer_name = ?,
         area = COALESCE(?, area),
@@ -242,7 +232,7 @@ export async function matchAndUpsertCanonicalDealer({
         WHERE id = ?`,
         [
           sapCode || null, sfaCode || null, linkedDealerCode || null,
-          dType, dType === 'NON_STAR' ? 'NON STAR' : dType, dType === 'NON_STAR' ? 'NON STAR' : dType,
+          normalizedType, normalizedType, normalizedType, normalizedType,
           rawDealerName, dealerName,
           effectiveArea || null, rawBranch || effectiveArea || null, area,
           rawBlock || null, block || null,

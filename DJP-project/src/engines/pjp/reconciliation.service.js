@@ -165,31 +165,33 @@ export async function reconcileUniverse(options = {}) {
     const dTypeUpper = String(d.dealer_type || '').trim().toUpperCase();
     const nameUpper = String(d.dealer_name || '').trim().toUpperCase();
 
-    const isDealer = sapUpper.startsWith('100') || dTypeUpper === 'DEALER';
-    const isRsar = !isDealer && Boolean(
+    const isDirect100 = sapUpper.startsWith('100');
+    const isExplicitProspect = !isDirect100 && (
+      ['PROSPECTIVE', 'PROSPECT', 'NON STAR', 'NON-STAR', 'NON_STAR'].includes(dTypeUpper) ||
+      d.prospect_status === 'PROSPECT_MATCHED' ||
+      String(d.doa || '').trim().toUpperCase() === 'NEW' ||
+      sfaUpper.startsWith('NS') ||
+      sfaUpper.startsWith('WBS') ||
+      sapUpper.startsWith('NS')
+    );
+    const isRsar = !isDirect100 && (
       dTypeUpper === 'RSAR' ||
       dTypeUpper === 'SUB-DEALER' ||
       dTypeUpper === 'SUB DEALER' ||
       dTypeUpper.includes('SUB') ||
-      d.rssd_code ||
+      dTypeUpper === 'RSSD' ||
+      Boolean(d.rssd_code) ||
       sapUpper.startsWith('150') ||
+      (!isExplicitProspect && sfaUpper.startsWith('SD')) ||
       nameUpper.includes('(RSD') ||
       nameUpper.includes('(RSAR') ||
       (d.linked_dealer_code && d.linked_dealer_code !== '-' && d.linked_dealer_code !== 'NA') ||
+      d.rsar_status === 'RSAR_MATCHED' ||
       salesByCode.has(normalizeCode(d.sap_code)) ||
       salesByCode.has(normalizeCode(d.linked_dealer_code))
     );
-    const isProspect = !isDealer && !isRsar && Boolean(
-      dTypeUpper === 'PROSPECTIVE' ||
-      dTypeUpper === 'PROSPECT' ||
-      dTypeUpper === 'NON STAR' ||
-      dTypeUpper === 'NON-STAR' ||
-      dTypeUpper === 'NON_STAR' ||
-      d.prospect_status === 'PROSPECT_MATCHED' ||
-      sfaUpper.startsWith('NSRE') ||
-      sfaUpper.startsWith('WBS') ||
-      sapUpper.startsWith('NS')
-    );
+    const isProspect = !isDirect100 && !isRsar && isExplicitProspect;
+    const isDealer = !isRsar && !isProspect;
     const fallbackCode = isProspect ? `PROSPECT_${d.id}` : `DLR_${d.id}`;
     const code = normalizeCode(d.sap_code || d.sfa_code || fallbackCode);
     if (!code) {
@@ -301,19 +303,19 @@ export async function reconcileUniverse(options = {}) {
     // Falls back to d.area (which may have been set by DM importer)
     const area = d.dm_area || d.area || m.area || null;
 
-    // Block: SBG authoritative (sbg_block) — if absent and PROSPECTIVE, fallback to d.block
+    // Block: SBG authoritative (sbg_block) — if absent and Non-Star/Prospective, fallback to d.block
     let block = (d.sbg_block !== undefined && d.sbg_block !== null && d.sbg_block !== '')
       ? d.sbg_block
       : null;
-    if (!block && (d.dealer_type === 'PROSPECTIVE' || d.prospect_status === 'PROSPECT_MATCHED')) {
+    if (!block && (isProspect || d.dealer_type === 'PROSPECTIVE' || d.dealer_type === 'NON STAR' || d.prospect_status === 'PROSPECT_MATCHED')) {
       block = d.block || null;
     }
 
-    // Potential: SBG authoritative (sbg_potential) — if absent and PROSPECTIVE, fallback to d.counter_potential
+    // Potential: SBG authoritative (sbg_potential) — if absent and Non-Star/Prospective, fallback to d.counter_potential
     let sbgPotential = (d.sbg_potential !== undefined && d.sbg_potential !== null)
       ? parseFloat(d.sbg_potential)
       : null;
-    if (sbgPotential === null && (d.dealer_type === 'PROSPECTIVE' || d.prospect_status === 'PROSPECT_MATCHED')) {
+    if (sbgPotential === null && (isProspect || d.dealer_type === 'PROSPECTIVE' || d.dealer_type === 'NON STAR' || d.prospect_status === 'PROSPECT_MATCHED')) {
       sbgPotential = (d.counter_potential !== undefined && d.counter_potential !== null)
         ? parseFloat(d.counter_potential)
         : null;
@@ -376,10 +378,6 @@ export async function reconcileUniverse(options = {}) {
       sbg_block: block,
 
       branch: d.branch || m.branch || null,
-      cust_type: isProspect ? 'NON STAR' : (isRsar ? 'RSAR' : 'DEALER'),
-      custType: isProspect ? 'NON STAR' : (isRsar ? 'RSAR' : 'DEALER'),
-      dealer_type: isProspect ? 'NON STAR' : (isRsar ? 'RSAR' : 'DEALER'),
-      dealerType: isProspect ? 'NON STAR' : (isRsar ? 'RSAR' : 'DEALER'),
       territory_code: territoryCode,
       territoryCode,
       territory_name: territoryName || area,

@@ -434,6 +434,11 @@ export async function importDealerPerformance(filePath, batchCode = null) {
   // Insert any newly discovered dealers
   if (newDealersToInsert.length > 0) {
     for (const d of newDealersToInsert) {
+      const sap = String(d[0] || '').trim().toUpperCase();
+      const sfa = String(d[1] || '').trim().toUpperCase();
+      const inferredType = sap.startsWith('150') || sfa.startsWith('SD')
+        ? 'RSAR'
+        : (sap.startsWith('NS') || (!sap && sfa.startsWith('NS')) ? 'NON STAR' : 'DEALER');
       await dbRun(
         `INSERT INTO master_dealers (
           sap_code, sfa_code, dealer_name, dealer_type, status,
@@ -442,13 +447,13 @@ export async function importDealerPerformance(filePath, batchCode = null) {
           block, sbg_block, sbg_potential, counter_potential,
           sbg_status, dp_status
         ) VALUES (
-          ?, ?, ?, 'STAR', 'ACTIVE',
+          ?, ?, ?, ?, 'ACTIVE',
           ?, ?, ?, ?, ?,
           NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
           NULL, NULL, NULL, 0,
           'SBG_NOT_FOUND', 'DP_MATCHED'
         )`,
-        d
+        [d[0], d[1], d[2], inferredType, d[3], d[4], d[5], d[6], d[7]]
       );
     }
   }

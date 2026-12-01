@@ -126,7 +126,10 @@ export async function importProspectDealers(filePath, batchCode = null) {
     const territoryCode = normalizeCode(getCell(row, 'territory_code'));
     let area = getCell(row, 'area');
     const taluka = getCell(row, 'taluka');
-    const sfaCode = normalizeCode(getCell(row, 'sfa_code'));
+    let sfaCode = normalizeCode(getCell(row, 'sfa_code'));
+    if (sfaCode && ['NEW', 'NA', 'N/A', 'NONE', 'NULL', '-'].includes(String(sfaCode).toUpperCase())) {
+      sfaCode = null;
+    }
     const prospectName = getCell(row, 'prospect_name');
     let soName = getCell(row, 'so_name');
     let soEmpCode = normalizeCode(getCell(row, 'so_emp_code'));
@@ -162,7 +165,7 @@ export async function importProspectDealers(filePath, batchCode = null) {
     }
 
     const matchResult = await matchAndUpsertCanonicalDealer({
-      dealerType: 'PROSPECTIVE',
+      dealerType: 'NON_STAR',
       rawSapCode: null, // Prospects never have SAP codes
       rawSfaCode: sfaCode,
       rawDealerName: prospectName,
@@ -212,8 +215,9 @@ export async function importProspectDealers(filePath, batchCode = null) {
           counter_potential = COALESCE(?, counter_potential), 
           expected_sale = COALESCE(?, expected_sale), 
           counter_strategy = "PROSPECT", 
-          dealer_type = "PROSPECTIVE",
+          dealer_type = "NON STAR",
           prospect_status = "PROSPECT_MATCHED",
+          doa = COALESCE(NULLIF(doa, ''), 'NEW'),
           territory_code = COALESCE(?, territory_code),
           territory_name = COALESCE(?, territory_name),
           dm_area = COALESCE(dm_area, ?),
@@ -225,7 +229,7 @@ export async function importProspectDealers(filePath, batchCode = null) {
           asm_name = COALESCE(?, asm_name),
           asm_code = COALESCE(?, asm_code),
           status = 'ACTIVE'
-         WHERE id = ? AND (dealer_type = 'PROSPECTIVE' OR prospect_status = 'PROSPECT_MATCHED')`,
+         WHERE id = ? AND (dealer_type IN ('PROSPECTIVE', 'NON STAR', 'NON_STAR', 'NON-STAR') OR prospect_status = 'PROSPECT_MATCHED')`,
         [potential, expectedSale, territoryCode, area, area, area, rsmName, rsmCode, zhName, zhCode, asmName, asmCode, matchResult.internalId]
       );
 

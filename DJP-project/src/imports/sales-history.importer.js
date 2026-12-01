@@ -249,6 +249,7 @@ export async function importSalesHistory(filePath, batchCode = null) {
 
   const recordsToInsert = [];
   const matchedSapCodes = new Set();
+  const matchedRssdCodes = new Set();
 
   const flushRecords = async () => {
     if (recordsToInsert.length === 0) return;
@@ -302,6 +303,7 @@ export async function importSalesHistory(filePath, batchCode = null) {
       recordsToInsert.push([sapCode || null, rssdCode || null, linkedDealerCode || null, linkedDealerName || null, subDealerName || null, zone || null, prevYM, prevSales, batchCode]);
 
       if (sapCode) matchedSapCodes.add(sapCode);
+      if (rssdCode) matchedRssdCodes.add(rssdCode);
 
       if (recordsToInsert.length >= 2000) {
         await flushRecords();
@@ -320,6 +322,7 @@ export async function importSalesHistory(filePath, batchCode = null) {
         recordsToInsert.push([sapCode || null, rssdCode || null, linkedDealerCode || null, linkedDealerName || null, subDealerName || null, zone || null, periodYM, quantity, batchCode]);
 
         if (sapCode) matchedSapCodes.add(sapCode);
+        if (rssdCode) matchedRssdCodes.add(rssdCode);
 
         if (recordsToInsert.length >= 2000) {
           await flushRecords();
@@ -333,13 +336,33 @@ export async function importSalesHistory(filePath, batchCode = null) {
   // Flush remaining buffered records
   await flushRecords();
 
-  // Batch update rsar_status on master_dealers
+  // Batch update rsar_status & dealer_type on master_dealers (never overwriting 100* direct dealers)
   if (matchedSapCodes.size > 0) {
     const sapArray = Array.from(matchedSapCodes);
     for (let i = 0; i < sapArray.length; i += 1000) {
       const chunk = sapArray.slice(i, i + 1000);
       const ph = chunk.map(() => '?').join(',');
-      await dbRun(`UPDATE master_dealers SET rsar_status = 'RSAR_MATCHED', dealer_type = 'RSAR' WHERE sap_code IN (${ph})`, chunk);
+      await dbRun(
+        `UPDATE master_dealers
+         SET rsar_status = 'RSAR_MATCHED',
+             dealer_type = CASE WHEN sap_code LIKE '100%' THEN dealer_type ELSE 'RSAR' END
+         WHERE sap_code IN (${ph})`,
+        chunk
+      );
+    }
+  }
+  if (matchedRssdCodes.size > 0) {
+    const rssdArray = Array.from(matchedRssdCodes);
+    for (let i = 0; i < rssdArray.length; i += 1000) {
+      const chunk = rssdArray.slice(i, i + 1000);
+      const ph = chunk.map(() => '?').join(',');
+      await dbRun(
+        `UPDATE master_dealers
+         SET rsar_status = 'RSAR_MATCHED',
+             dealer_type = CASE WHEN sap_code LIKE '100%' THEN dealer_type ELSE 'RSAR' END
+         WHERE (rssd_code IN (${ph}) OR sfa_code IN (${ph}))`,
+        [...chunk, ...chunk]
+      );
     }
   }
 

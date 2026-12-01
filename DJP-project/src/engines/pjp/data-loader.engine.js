@@ -43,7 +43,7 @@ export async function loadDealersWithMappings(options = {}) {
   const { roleType } = options;
 
   // Dealer types that are restricted to SO/SR/MT only (not for ASM/RSM/ZH)
-  const SO_ONLY_TYPES = ['SUB-DEALER', 'RSAR', 'NON-STAR', 'NON_STAR'];
+  const SO_ONLY_TYPES = ['SUB-DEALER', 'RSAR', 'NON-STAR', 'NON_STAR', 'NON STAR', 'PROSPECTIVE', 'PROSPECT'];
   const isManagerRole = roleType && ['ASM', 'RSM', 'ZH'].includes(roleType.toUpperCase());
 
   const typeExclusion = isManagerRole
@@ -150,15 +150,21 @@ export async function loadDealersWithMappings(options = {}) {
     const sfaUpper = String(d.sfa_code || d.dm_sfa_code || '').toUpperCase();
     const sapUpper = String(d.sap_code || d.dm_sap_code || '').toUpperCase();
     const nameUpper = String(d.dealer_name || '').toUpperCase();
-    const isDealer = sapUpper.startsWith('100') || dTypeUpper === 'DEALER';
-    const isRsar = !isDealer && Boolean(
-      dTypeUpper === 'RSAR' || dTypeUpper.includes('SUB') || (d.linked_dealer_code && d.linked_dealer_code !== '-') || d.rssd_code ||
-      sapUpper.startsWith('150') || nameUpper.includes('(RSD') || nameUpper.includes('(RSAR')
+    const isDirect100 = sapUpper.startsWith('100');
+    const isExplicitProspect = !isDirect100 && (
+      ['PROSPECTIVE', 'PROSPECT', 'NON STAR', 'NON-STAR', 'NON_STAR'].includes(dTypeUpper) ||
+      d.prospect_status === 'PROSPECT_MATCHED' ||
+      String(d.doa || '').trim().toUpperCase() === 'NEW' ||
+      sfaUpper.startsWith('NS') || sfaUpper.startsWith('WBS') || sapUpper.startsWith('NS')
     );
-    const isProspect = !isDealer && !isRsar && Boolean(
-      dTypeUpper === 'PROSPECTIVE' || dTypeUpper === 'PROSPECT' || dTypeUpper === 'NON_STAR' || dTypeUpper === 'NON-STAR' || dTypeUpper === 'NON STAR' ||
-      d.prospect_status === 'PROSPECT_MATCHED' || sfaUpper.startsWith('NSRE') || sfaUpper.startsWith('WBS') || sapUpper.startsWith('NS')
+    const isRsar = !isDirect100 && Boolean(
+      dTypeUpper === 'RSAR' || dTypeUpper.includes('SUB') || dTypeUpper === 'RSSD' ||
+      (d.linked_dealer_code && d.linked_dealer_code !== '-') || d.rssd_code ||
+      sapUpper.startsWith('150') || (!isExplicitProspect && sfaUpper.startsWith('SD')) ||
+      nameUpper.includes('(RSD') || nameUpper.includes('(RSAR') || d.rsar_status === 'RSAR_MATCHED'
     );
+    const isProspect = !isDirect100 && !isRsar && isExplicitProspect;
+    const isDealer = !isRsar && !isProspect;
     const custType = isDealer ? 'DEALER' : (isRsar ? 'RSAR' : 'NON STAR');
 
     let zhName = d.zh_name;

@@ -242,7 +242,8 @@ export async function calculatePJP(reportMonth, cycleCode, options = {}) {
   };
 
   for (const dealer of allDealers) {
-    const isNew = dealer.dealer_type === 'PROSPECTIVE';
+    const typeUp = String(dealer.dealer_type || dealer.cust_type || '').toUpperCase();
+    const isNew = ['PROSPECTIVE', 'PROSPECT', 'NON STAR', 'NON_STAR', 'NON-STAR'].includes(typeUp) || dealer.prospect_status === 'PROSPECT_MATCHED';
     dealer.needToGrow = determineNeedToGrow(
       dealer.areaPotentialPercentile,
       dealer.counterShare,
@@ -253,7 +254,7 @@ export async function calculatePJP(reportMonth, cycleCode, options = {}) {
 
   // ──────────────────────────────────────────────
   // STAGE 5: FINAL CATEGORY (Classification)
-  // Uses RSAR sales (currentSales, previousMonthSales, sameMonthLastYearSales, sixMonthAverage)
+  // Direct DEALERs use dpSixMonthAverage; RSAR sub-dealers use rsarSixMonthAverage (both in dealer.sixMonthAverage).
   // ──────────────────────────────────────────────
   console.log('[5/10] Classifying dealers (Final Category)...');
   for (const dealer of allDealers) {
@@ -265,7 +266,7 @@ export async function calculatePJP(reportMonth, cycleCode, options = {}) {
       currentSales: dealer.currentSales,
       previousMonthSales: dealer.previousMonthSales,
       sameMonthLastYearSales: dealer.sameMonthLastYearSales,
-      sixMonthAverage: dealer.dpSixMonthAverage,   // S — Dealer Performance (the dealer's own)
+      sixMonthAverage: dealer.sixMonthAverage ?? dealer.dpSixMonthAverage,
       needToGrow: dealer.needToGrow,
       status: dealer.status
     });
@@ -277,8 +278,7 @@ export async function calculatePJP(reportMonth, cycleCode, options = {}) {
   // ──────────────────────────────────────────────
   // STAGE 6: FINAL VOLUME
   // Prospective: SBG potential × 0.4 (may be 0 if sbg_potential=NULL)
-  // Zero Lifter: S = the dealer's OWN 6-month average (Dealer Performance).
-  // Using RSAR here would size a lapsed dealer by its sub-dealers' volume.
+  // Zero Lifter: S = the counter's own 6-month average (DP for DEALER, RSAR avg for RSAR).
   // ──────────────────────────────────────────────
   console.log('[6/10] Calculating final volume...');
   for (const dealer of allDealers) {
@@ -286,7 +286,7 @@ export async function calculatePJP(reportMonth, cycleCode, options = {}) {
       dealer.finalCategory,
       dealer.currentSales,
       dealer.potential ?? dealer.sbg_potential ?? dealer.counter_potential,
-      dealer.dpSixMonthAverage    // S — Dealer Performance
+      dealer.sixMonthAverage ?? dealer.dpSixMonthAverage
     );
   }
 

@@ -262,7 +262,8 @@ export async function importDealerMapping(filePath, batchCode = null) {
     const rawSfaCode = normalizeCode(getCell(row, 'sfa_code'));
     const rawLinkedCode = normalizeCode(getCell(row, 'linked_dealer_code'));
     const rawDealerName = getCell(row, 'dealer_name');
-    const custType = getCell(row, 'cust_type') || 'STAR';
+    const explicitCustType = getCell(row, 'cust_type');
+    const custType = explicitCustType || 'STAR';
 
     const territoryCode = normalizeCode(getCell(row, 'territory_code'));
     const territoryName = getCell(row, 'territory_name');
@@ -328,10 +329,23 @@ export async function importDealerMapping(filePath, batchCode = null) {
     const doa = parseDOA(colIdx['doa'] !== undefined ? row[colIdx['doa']] : null);
 
     const upperCust = custType.toUpperCase();
+    const sfaUpper = String(rawSfaCode || '').toUpperCase();
+    const sapUpper = String(rawSapCode || '').toUpperCase();
+    const nameUpper = String(rawDealerName || '').toUpperCase();
     let dType = 'DEALER';
-    if (upperCust.includes('RSAR') || upperCust.includes('SUB') || (rawLinkedCode && rawLinkedCode !== '-') || (rawSapCode && rawSapCode.startsWith('150')) || (rawDealerName && (rawDealerName.includes('(RSD') || rawDealerName.includes('(RSAR')))) {
+    if (
+      upperCust.includes('RSAR') || upperCust.includes('SUB') || upperCust.includes('RSSD') ||
+      (rawLinkedCode && rawLinkedCode !== '-') ||
+      sapUpper.startsWith('150') ||
+      (!sapUpper.startsWith('100') && sfaUpper.startsWith('SD')) ||
+      nameUpper.includes('(RSD') || nameUpper.includes('(RSAR')
+    ) {
       dType = 'RSAR';
-    } else if (upperCust.includes('NON_STAR') || upperCust.includes('NON-STAR') || upperCust.includes('NON STAR') || upperCust.includes('PROSPECT') || (rawSapCode && (rawSapCode.startsWith('NS') || rawSapCode.startsWith('WBS')))) {
+    } else if (
+      upperCust.includes('NON_STAR') || upperCust.includes('NON-STAR') || upperCust.includes('NON STAR') || upperCust.includes('PROSPECT') ||
+      sapUpper.startsWith('NS') || sapUpper.startsWith('WBS') ||
+      (!sapUpper.startsWith('100') && (sfaUpper.startsWith('NS') || sfaUpper.startsWith('WBS')))
+    ) {
       dType = 'NON STAR';
     }
 
@@ -366,6 +380,16 @@ export async function importDealerMapping(filePath, batchCode = null) {
       }
     }
 
+    // Preserve existing RSAR / NON STAR classification when re-uploading a mapping sheet without an explicit Cust Type column
+    if (matchedDealer && !explicitCustType && dType === 'DEALER' && !sapUpper.startsWith('100')) {
+      const prevType = String(matchedDealer.dealer_type || '').trim().toUpperCase();
+      if (prevType === 'RSAR' || prevType.includes('SUB') || matchedDealer.rsar_status === 'RSAR_MATCHED') {
+        dType = 'RSAR';
+      } else if (['NON STAR', 'NON_STAR', 'NON-STAR', 'PROSPECTIVE', 'PROSPECT'].includes(prevType) || matchedDealer.prospect_status === 'PROSPECT_MATCHED') {
+        dType = 'NON STAR';
+      }
+    }
+
     const effectiveSoName = soName || (soEmpCode ? `SO ${soEmpCode}` : (rawDealerName ? `SO for ${rawDealerName}` : 'Unassigned SO'));
 
     if (matchedDealer) {
@@ -374,7 +398,7 @@ export async function importDealerMapping(filePath, batchCode = null) {
       dealersToUpdate.push({
         id: internalId,
         params: [
-          dType,
+          dType, dType,
           rawSapCode || null, rawSfaCode || null, dmArea || null,
           rawSapCode || null, rawCustomerCode || null, rawSfaCode || null,
           dmArea || null, branch || null, effectiveZone || null, effectiveZone || null,
@@ -515,6 +539,7 @@ export async function importDealerMapping(filePath, batchCode = null) {
       const sqlBatch = chunk.map(() => `
         UPDATE master_dealers SET
           dealer_type = ?,
+          prospect_status = CASE WHEN ? = 'NON STAR' THEN 'PROSPECT_MATCHED' ELSE prospect_status END,
           sap_code = COALESCE(?, sap_code),
           sfa_code = COALESCE(?, sfa_code),
           dm_area = ?,
