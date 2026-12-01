@@ -217,7 +217,6 @@ export async function importProspectDealers(filePath, batchCode = null) {
           counter_strategy = "PROSPECT", 
           dealer_type = "NON STAR",
           prospect_status = "PROSPECT_MATCHED",
-          doa = COALESCE(NULLIF(doa, ''), 'NEW'),
           territory_code = COALESCE(?, territory_code),
           territory_name = COALESCE(?, territory_name),
           dm_area = COALESCE(dm_area, ?),
