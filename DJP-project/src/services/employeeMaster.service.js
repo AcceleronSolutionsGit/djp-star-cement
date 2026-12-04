@@ -1,7 +1,8 @@
 import { dbRun, dbAll, dbGet } from '../config/database.js';
 import { refreshDynamicZonalHeadCache, healAllMissingZonalHeads } from './zonalHead.service.js';
+import { getSfaApiUrl } from '../config/sfa.js';
 
-const SFA_EMPLOYEE_MASTER_URL = process.env.SFA_EMPLOYEE_MASTER_URL || 'http://52.66.31.108/star-one-sfa/misreport/api_employee_master.php';
+const getEmployeeMasterUrl = () => getSfaApiUrl('api_employee_master.php', 'SFA_EMPLOYEE_MASTER_URL');
 
 let syncInProgress = false;
 
@@ -12,7 +13,7 @@ let syncInProgress = false;
  * @returns {Promise<Array<Object>>}
  */
 export async function fetchEmployeeMasterFromApi(params = {}) {
-  const url = new URL(SFA_EMPLOYEE_MASTER_URL);
+  const url = new URL(getEmployeeMasterUrl());
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') {
       url.searchParams.set(key, String(value));

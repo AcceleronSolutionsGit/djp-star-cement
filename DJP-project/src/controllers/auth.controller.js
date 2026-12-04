@@ -13,19 +13,20 @@ export async function login(req, res) {
       return res.status(400).json({ error: 'Username and password are required' });
     }
 
-    // Temporary mock fallback for legacy testing
-    if (username === 'admin' && password === 'admin') {
-      return res.json({
-        user: { username: 'admin', role: 'admin' },
-        token: 'mock-admin-token-123'
-      });
-    }
-    
-    if (username === 'so' && password === 'so') {
-      return res.json({
-        user: { username: 'so', role: 'SO' },
-        token: 'mock-so-token-456'
-      });
+    // Optional dev-only mock fallback when explicitly enabled via ALLOW_MOCK_AUTH=true
+    if (process.env.ALLOW_MOCK_AUTH === 'true') {
+      if (username === 'admin' && password === process.env.MOCK_ADMIN_PASSWORD) {
+        return res.json({
+          user: { username: 'admin', role: 'admin' },
+          token: `dev-admin-${Date.now()}`
+        });
+      }
+      if (username === 'so' && password === process.env.MOCK_SO_PASSWORD) {
+        return res.json({
+          user: { username: 'so', role: 'SO' },
+          token: `dev-so-${Date.now()}`
+        });
+      }
     }
 
     // Real DB check (if app_users exists and is populated)

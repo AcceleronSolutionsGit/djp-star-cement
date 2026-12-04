@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import XLSX from 'xlsx';
 import { dbRun, dbGet, dbAll } from '../config/database.js';
+import { getSfaApiUrl, getSfaApiKey } from '../config/sfa.js';
 import { regenerateC2Plans } from '../controllers/generation.controller.js';
 import { reconcileUnplannedVisits } from './unplannedVisits.service.js';
 
@@ -173,11 +174,11 @@ export async function syncSfaDataFromApi(opts = {}) {
       const chunkPayload = { employee: 'all', start_date: chunk.start_date, end_date: chunk.end_date };
       
       try {
-        const res = await fetch('http://52.66.31.108/star-one-sfa/misreport/api_star_customer_visit_report_daywise.php', {
+        const res = await fetch(getSfaApiUrl('api_star_customer_visit_report_daywise.php', 'SFA_VISIT_REPORT_URL'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-API-Key': 'STAR_SFA_DJP_SECURE_TOKEN_2026_98F7A1B2'
+            'X-API-Key': getSfaApiKey()
           },
           body: JSON.stringify(chunkPayload)
         });

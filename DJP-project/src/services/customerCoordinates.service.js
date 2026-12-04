@@ -1,6 +1,7 @@
 import { dbAll, dbRun, dbGet } from '../config/database.js';
+import { getSfaApiUrl } from '../config/sfa.js';
 
-const SFA_CUSTOMER_API_URL = 'http://52.66.31.108/star-one-sfa/misreport/api_customer_base_latt_longi.php';
+const getCustomerApiUrl = () => getSfaApiUrl('api_customer_base_latt_longi.php', 'SFA_CUSTOMER_API_URL');
 
 let syncInProgress = false;
 
@@ -39,9 +40,10 @@ export async function syncCustomerCoordinatesFromApi(options = {}) {
       }
     }
 
+    const customerApiUrl = getCustomerApiUrl();
     const fetchUrl = allRecords 
-      ? SFA_CUSTOMER_API_URL 
-      : `${SFA_CUSTOMER_API_URL}?has_coordinates=yes`;
+      ? customerApiUrl 
+      : `${customerApiUrl}?has_coordinates=yes`;
 
     console.log(`[CustomerCoords] Fetching from ${fetchUrl}...`);
     const startTime = Date.now();

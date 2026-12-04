@@ -5,10 +5,12 @@ export const API_BASE = import.meta.env.VITE_API_BASE ?? (
 );
 
 const fetchWithAuth = async (url, options = {}) => {
-  const token = localStorage.getItem('star_auth_token') || 'mock-admin-token-123';
+  const token = localStorage.getItem('star_auth_token');
+  const adminKey = import.meta.env.VITE_ADMIN_API_KEY;
   options.headers = {
-    'x-admin-key': 'star-cement-djp-admin',
-    'Authorization': `Bearer ${token}`,
+    'x-requested-by': 'star-djp-admin',
+    ...(adminKey ? { 'x-admin-key': adminKey } : {}),
+    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
     ...options.headers
   };
   return fetch(url, options);

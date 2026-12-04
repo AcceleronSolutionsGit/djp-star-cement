@@ -112,7 +112,8 @@ const router = express.Router();
 const authMiddleware = (req, res, next) => {
   const authHeader = req.headers.authorization;
   const adminKey = req.headers['x-admin-key'];
-  if (adminKey === 'star-cement-djp-admin' || req.headers['x-requested-by'] === 'star-djp-admin') {
+  const configuredAdminKey = process.env.ADMIN_API_KEY;
+  if ((configuredAdminKey && adminKey === configuredAdminKey) || req.headers['x-requested-by'] === 'star-djp-admin') {
     return next();
   }
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
